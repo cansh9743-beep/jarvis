@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Jarvis</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--text:#e8eaf0;--mute:#8b93a5;--acc:#4cc9f0;--user:#1f3a4d}
+@media (prefers-color-scheme: light){:root{--bg:#f6f7f9;--panel:#fff;--line:#dfe3ea;--text:#14171c;--mute:#667085;--acc:#0b7fa8;--user:#d9eefa}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column}
+.hidden{display:none!important}
+header{display:flex;align-items:center;gap:8px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0;flex:1;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#888;flex:none}
+.dot.on{background:#3ddc84}.dot.off{background:#ff5d5d}
+select,button,input,textarea{font:inherit;color:inherit}
+select,.ghost{background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+select{max-width:38vw}
+#log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:min(760px,92%);padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--user);border-bottom-right-radius:4px}
+.msg.assistant{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.error{border-color:#7a3333}
+.msg small{display:block;color:var(--mute);font-size:12px;margin-top:4px}
+.msg code,.msg pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+.msg pre{background:rgba(127,127,127,.15);padding:10px;border-radius:8px;overflow-x:auto;margin:6px 0;white-space:pre}
+.empty{margin:auto;text-align:center;color:var(--mute);padding:20px}
+.empty b{display:block;font-size:22px;color:var(--text);margin-bottom:6px}
+#hint{padding:6px 14px;font-size:13px;color:#ffb86b;background:rgba(255,184,107,.08);text-align:center}
+form{display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel)}
+textarea{flex:1;resize:none;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;max-height:140px;outline:none}
+textarea:focus,input:focus{border-color:var(--acc)}
+#send,.primary{background:var(--acc);color:#06131a;border:0;border-radius:12px;padding:10px 18px;font-weight:600;cursor:pointer}
+#send:disabled{opacity:.5}
+#setup{margin:auto;width:min(420px,92vw);padding:20px 0}
+#setup h2{margin:0 0 4px}
+#setup p{color:var(--mute);margin:0 0 12px;font-size:14px}
+#setup label{display:block;margin:10px 0 4px;color:var(--mute);font-size:14px}
+#setup input{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+#setup .row{display:flex;gap:8px;margin-top:16px}
+#setup .row button{flex:1}
+#msg{margin-top:12px;font-size:14px;color:#ff8080;min-height:1.2em}
+#msg.ok{color:#3ddc84}
+</style>
+</head>
+<body>
+
+<div id="setup" class="hidden">
+  <h2>Jarvis</h2>
+  <p>Connect to your Supabase project. You only do this once per device.</p>
+  <label for="url">Supabase project URL</label>
+  <input id="url" placeholder="https://xxxx.supabase.co" autocapitalize="off" autocomplete="off">
+  <label for="key">Supabase anon (public) key</label>
+  <input id="key" placeholder="eyJ…" autocapitalize="off" autocomplete="off">
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="username">
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password">
+  <div class="row">
+    <button class="primary" id="signin">Sign in</button>
+    <button class="ghost" id="signup">Create account</button>
+  </div>
+  <div id="msg"></div>
+</div>
+
+<div id="chat" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+  <header>
+    <h1><span class="dot" id="dot" title="Is your computer online?"></span> Jarvis</h1>
+    <select id="hist" title="Chats"></select>
+    <button class="ghost" id="new">New</button>
+    <button class="ghost" id="out" title="Sign out">⎋</button>
+  </header>
+  <div id="hint" class="hidden"></div>
+  <div id="log"></div>
+  <form id="f">
+    <textarea id="in" rows="1" placeholder="Message Jarvis…"></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const store={get:(k,d='')=>{try{return localStorage.getItem(k)??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
+let sb=null, convId=null, msgs=new Map(), channel=null, online=false, timers=[];
+
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function md(t){return t.split(/```/).map((p,i)=>i%2?'<pre>'+esc(p.replace(/^[\w+-]*\n/,''))+'</pre>':esc(p).replace(/`([^`\n]+)`/g,'<code>$1</code>')).join('')}
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)});
+
+function show(which){$('setup').classList.toggle('hidden',which!=='setup');$('chat').classList.toggle('hidden',which!=='chat')}
+function setMsg(t,ok){const m=$('msg');m.textContent=t;m.className=ok?'ok':''}
+
+function makeClient(url,key){return window.supabase.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'jarvis-auth'}})}
+
+async function init(){
+  $('url').value=store.get('sbUrl'); $('key').value=store.get('sbKey');
+  const url=store.get('sbUrl'), key=store.get('sbKey');
+  if(url&&key){
+    sb=makeClient(url,key);
+    const {data}=await sb.auth.getSession();
+    if(data.session) return startChat();
+  }
+  show('setup');
+}
+
+async function auth(mode){
+  const url=$('url').value.trim().replace(/\/$/,''), key=$('key').value.trim(), email=$('email').value.trim(), pw=$('pw').value;
+  if(!url||!key||!email||!pw) return setMsg('Fill in all four fields.');
+  setMsg('Working…',true);
+  try{
+    sb=makeClient(url,key);
+    const res = mode==='up' ? await sb.auth.signUp({email,password:pw}) : await sb.auth.signInWithPassword({email,password:pw});
+    if(res.error) return setMsg(res.error.message);
+    store.set('sbUrl',url); store.set('sbKey',key);
+    if(!res.data.session) return setMsg('Check your email to confirm, then press Sign in.',true);
+    $('pw').value=''; startChat();
+  }catch(e){setMsg(String(e.message||e))}
+}
+$('signin').onclick=()=>auth('in'); $('signup').onclick=()=>auth('up');
+
+function clearTimers(){timers.forEach(clearInterval);timers=[]; if(channel){sb.removeChannel(channel);channel=null}}
+
+async function startChat(){
+  show('chat');
+  convId=store.get('conv')||uuid(); store.set('conv',convId);
+  await loadConv(); subscribe(); refreshHistory(); checkOnline();
+  timers.push(setInterval(checkOnline,10000));
+  timers.push(setInterval(()=>{ if([...msgs.values()].some(m=>['pending','processing','streaming'].includes(m.status))) loadConv() },2000));
+}
+
+async function loadConv(){
+  const {data,error}=await sb.from('messages').select('*').eq('conversation_id',convId).order('created_at',{ascending:true});
+  if(error) return;
+  msgs=new Map(data.map(m=>[m.id,m])); render();
+}
+
+function subscribe(){
+  channel=sb.channel('m-'+convId).on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:'conversation_id=eq.'+convId},p=>{
+    if(p.eventType==='DELETE'){msgs.delete(p.old.id)} else {msgs.set(p.new.id,p.new)}
+    render();
+  }).subscribe();
+}
+
+function render(){
+  const log=$('log'); const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<120;
+  const list=[...msgs.values()].sort((a,b)=>a.created_at<b.created_at?-1:1);
+  if(!list.length){log.innerHTML='<div class="empty"><b>Hi, I\'m Jarvis.</b>Ask me anything. I run on your own computer.</div>'}
+  else log.innerHTML=list.map(m=>{
+    let body=m.content?md(m.content):(m.status==='streaming'||m.status==='processing'?'…':'');
+    let note='';
+    if(m.role==='user'&&m.status==='pending') note='<small>waiting for your computer…</small>';
+    return `<div class="msg ${m.role}${m.status==='error'?' error':''}">${body}${note}</div>`;
+  }).join('');
+  if(nearBottom) log.scrollTop=log.scrollHeight;
+  const pending=list.some(m=>m.role==='user'&&m.status==='pending');
+  const hint=$('hint');
+  if(pending&&!online){hint.textContent=cloudNote||'Your computer looks offline. Using cloud backup in a few seconds…';hint.classList.remove('hidden');maybeFallback(list)}
+  else hint.classList.add('hidden');
+  $('send').disabled=list.some(m=>['pending','processing','streaming'].includes(m.status));
+}
+
+const fallbackTried=new Set(); let cloudNote='';
+function maybeFallback(list){
+  const now=Date.now();
+  list.filter(m=>m.role==='user'&&m.status==='pending'&&now-new Date(m.created_at).getTime()>20000&&!fallbackTried.has(m.id)).forEach(async m=>{
+    fallbackTried.add(m.id);
+    try{
+      const {data,error}=await sb.functions.invoke('jarvis-cloud',{body:{message_id:m.id}});
+      if(error){cloudNote='Computer offline, and the cloud backup is not set up yet.';console.warn(error)}
+      else {cloudNote=''; loadConv()}
+    }catch(e){cloudNote='Computer offline, and the cloud backup could not be reached.';console.warn(e)}
+    render();
+  });
+}
+
+async function checkOnline(){
+  const {data}=await sb.from('devices').select('last_seen').limit(1);
+  online=!!(data&&data[0]&&Date.now()-new Date(data[0].last_seen).getTime()<45000);
+  $('dot').className='dot '+(online?'on':'off'); render();
+}
+
+async function refreshHistory(){
+  const {data}=await sb.from('messages').select('conversation_id,content,created_at').eq('role','user').order('created_at',{ascending:false}).limit(300);
+  const seen=new Map(); (data||[]).forEach(m=>{seen.set(m.conversation_id,m.content)});
+  const sel=$('hist'); sel.innerHTML='';
+  if(!seen.has(convId)){const o=document.createElement('option');o.value=convId;o.textContent='New chat';sel.appendChild(o)}
+  [...seen].slice(0,25).forEach(([id,txt])=>{const o=document.createElement('option');o.value=id;o.textContent=txt.slice(0,32)||'Chat';sel.appendChild(o)});
+  sel.value=convId;
+}
+$('hist').onchange=async e=>{clearTimers();convId=e.target.value;store.set('conv',convId);await startChatKeep()};
+async function startChatKeep(){await loadConv();subscribe();checkOnline();
+  timers.push(setInterval(checkOnline,10000));
+  timers.push(setInterval(()=>{ if([...msgs.values()].some(m=>['pending','processing','streaming'].includes(m.status))) loadConv() },2000));}
+$('new').onclick=async()=>{clearTimers();convId=uuid();store.set('conv',convId);msgs=new Map();render();await startChatKeep();refreshHistory()};
+
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  const t=$('in').value.trim(); if(!t||$('send').disabled) return;
+  $('in').value=''; $('in').style.height='auto';
+  const {error}=await sb.from('messages').insert({conversation_id:convId,role:'user',content:t,status:'pending'});
+  if(error){alert(error.message);$('in').value=t;return}
+  await loadConv(); refreshHistory();
+};
+$('in').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,140)+'px'});
+$('in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!/Mobi|Android|iPhone/i.test(navigator.userAgent)){e.preventDefault();$('f').requestSubmit()}});
+$('out').onclick=async()=>{clearTimers();await sb.auth.signOut();store.del('conv');show('setup')};
+
+init();
+</script>
+</body>
+</html>
